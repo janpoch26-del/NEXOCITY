@@ -71,7 +71,7 @@ async function runAuth(mode){
   try{
     if(mode==='signup'){
       if(credentials.password.length<6){msg('authMsg','La contrasenya ha de tenir almenys 6 caràcters.');return}
-      const {data,error}=await supabase.auth.signUp({email:credentials.email,password:credentials.password});
+      const {data,error}=await supabase.auth.signUp({email:credentials.email,password:credentials.password,options:{emailRedirectTo:window.location.origin+window.location.pathname}});
       if(error){msg('authMsg',authError(error));return}
       if(data.user && data.user.identities && data.user.identities.length===0){
         msg('authMsg','Aquest correu ja està registrat. Prem «Inicia sessió» o utilitza un altre correu.');

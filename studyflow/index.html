@@ -23,7 +23,7 @@
 <section class="hero"><div><div class="eyebrow">El teu estudi, més clar</div><h1>Aprèn amb <span style="color:var(--lime)">intenció.</span></h1><p>Converteix els teus apunts en material d'estudi. Desa el teu progrés i practica al teu ritme.</p></div><div class="hero-mark">S.</div></section>
 <div class="grid"><main>
 <section class="panel"><h2>Nou material d'estudi</h2><p class="sub">Enganxa els apunts o importa documents PDF, Word (.docx) i fitxers de text.</p>
-<div class="upload"><div style="font-size:25px">↥</div><strong>Importa els teus apunts</strong><input id="file" type="file" accept=".pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv"><div id="fileMsg" class="notice">Formats admesos: PDF, DOCX, TXT, MD i CSV. Mida màxima: 20 MB.</div></div>
+<div class="upload"><div style="font-size:25px">↥</div><strong>Importa els teus apunts</strong><input id="file" type="file"><div id="fileMsg" class="notice">Pots seleccionar PDF, Word (.docx), TXT, MD o CSV. Mida màxima: 20 MB.</div><div id="fileMsg" class="notice">Formats admesos: PDF, DOCX, TXT, MD i CSV. Mida màxima: 20 MB.</div></div>
 <input id="docTitle" class="field" placeholder="Títol del tema (ex. La cèl·lula)">
 <textarea id="sourceText" class="field" placeholder="Enganxa aquí els teus apunts..."></textarea>
 <div class="row" style="justify-content:space-between;margin-top:12px"><span class="sub" id="charCount">0 caràcters</span><button id="saveDoc" class="btn">Desa els apunts →</button></div><div id="saveMsg" class="notice"></div>
@@ -93,18 +93,34 @@ $('password').addEventListener('keydown',e=>{if(e.key==='Enter')runAuth('login')
 $('logout').onclick=async()=>{await supabase.auth.signOut();user=null;$('appView').classList.add('hide');$('authView').classList.remove('hide')};
 supabase.auth.onAuthStateChange((_e,s)=>{if(s&&!user){user=s.user;showApp()}});
 $('sourceText').addEventListener('input',()=>msg('charCount',$('sourceText').value.length+' caràcters'));
+const externalScriptPromises={};
+function loadExternalScript(src,globalName){
+  if(window[globalName])return Promise.resolve(window[globalName]);
+  if(!externalScriptPromises[src]){
+    externalScriptPromises[src]=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=src;script.async=true;
+      script.onload=()=>window[globalName]?resolve(window[globalName]):reject(new Error('La biblioteca s’ha carregat però no està disponible.'));
+      script.onerror=()=>reject(new Error('No s’ha pogut carregar el lector del document. Comprova la connexió i torna-ho a provar.'));
+      document.head.appendChild(script);
+    });
+  }
+  return externalScriptPromises[src];
+}
 async function extractFileText(file){
   const ext=file.name.toLowerCase().split('.').pop();
-  if(ext==='txt'||ext==='md'||ext==='csv')return await file.text();
+  if(['txt','md','csv'].includes(ext))return await file.text();
+  if(ext==='doc'){
+    throw new Error('Aquest és un Word antic (.doc). Obre’l amb Word i desa’l com a .docx, o exporta’l a PDF.');
+  }
   if(ext==='docx'){
-    const mammothModule=await import('https://esm.sh/mammoth@1.9.0');
-    const mammoth=mammothModule.default||mammothModule;
+    const mammoth=await loadExternalScript('https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js','mammoth');
     const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});
     return result.value||'';
   }
   if(ext==='pdf'){
-    const pdfjs=await import('https://esm.sh/pdfjs-dist@4.10.38/legacy/build/pdf.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc='https://unpkg.com/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+    const pdfjs=await loadExternalScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','pdfjsLib');
+    pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
     const pages=[];
     for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
@@ -112,24 +128,25 @@ async function extractFileText(file){
       const content=await page.getTextContent();
       pages.push(content.items.map(item=>item.str||'').join(' '));
     }
-    return pages.join('\\n\\n');
+    return pages.join('\n\n');
   }
-  if(ext==='doc')throw new Error('El format .doc antic no és compatible. Desa el document com a .docx o PDF i torna-ho a provar.');
   throw new Error('Format no compatible. Utilitza PDF, DOCX, TXT, MD o CSV.');
 }
 $('file').onchange=async e=>{
-  const file=e.target.files[0];if(!file)return;
-  msg('fileMsg','Llegint el document...');
+  const file=e.target.files&&e.target.files[0];if(!file)return;
+  msg('fileMsg','Llegint '+file.name+'...');
   if(file.size>20*1024*1024){msg('fileMsg','El fitxer supera el límit de 20 MB.');e.target.value='';return}
-  $('docTitle').value=$('docTitle').value||file.name.replace(/\\.[^.]+$/,'');
+  $('docTitle').value=$('docTitle').value||file.name.replace(/\.[^.]+$/,'');
   try{
     const text=await extractFileText(file);
-    if(!text.trim())throw new Error('No s’ha pogut extreure text. Si és un PDF escanejat com una imatge, caldrà aplicar-hi OCR.');
+    if(!text.trim())throw new Error('No s’ha pogut extreure text. Pot ser un PDF escanejat com una imatge; encara no tenim OCR.');
     $('sourceText').value=text;
     $('sourceText').dispatchEvent(new Event('input'));
-    msg('fileMsg','Document importat correctament. Revisa el text i prem «Desa els apunts».');
-  }catch(error){msg('fileMsg',error.message||'No s’ha pogut llegir el document.');}
-  finally{e.target.value=''}
+    msg('fileMsg','Document importat: '+file.name+'. Revisa el text i prem «Desa els apunts».');
+  }catch(error){
+    console.error('Error important document:',error);
+    msg('fileMsg',error.message||'No s’ha pogut llegir el document.');
+  }finally{e.target.value=''}
 };
 async function loadDocs(){const {data,error}=await supabase.from('study_documents').select('*').order('created_at',{ascending:false});if(error){console.error(error);return}documents=data||[];renderDocs();const {count}=await supabase.from('study_flashcards').select('*',{count:'exact',head:true});$('statCards').textContent=count??0}
 function renderDocs(){$('docCount').textContent=documents.length+' documents';$('statDocs').textContent=documents.length;$('docs').innerHTML=documents.length?'':'<div class="panel sub">Encara no has desat cap document.</div>';documents.forEach(d=>{const el=document.createElement('div');el.className='doc';const info=document.createElement('div');info.innerHTML='<b></b><small></small>';info.querySelector('b').textContent=d.title;info.querySelector('small').textContent=new Date(d.created_at).toLocaleDateString('ca-ES');const b=document.createElement('button');b.className='btn secondary';b.textContent='Obre';b.onclick=()=>openDoc(d);el.append(info,b);$('docs').append(el)})}

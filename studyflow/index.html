@@ -46,8 +46,50 @@ const $=id=>document.getElementById(id);
 const msg=(id,t)=>$(id).textContent=t;
 async function sessionStart(){const {data:{session}}=await supabase.auth.getSession();if(session){user=session.user;showApp()}else{$('authView').classList.remove('hide')}}
 function showApp(){$('authView').classList.add('hide');$('appView').classList.remove('hide');$('userEmail').textContent=user.email;loadDocs()}
-$('login').onclick=async()=>{msg('authMsg','Comprovant...');const {error}=await supabase.auth.signInWithPassword({email:$('email').value,password:$('password').value});msg('authMsg',error?.message||'');if(!error){const {data}=await supabase.auth.getUser();user=data.user;showApp()}};
-$('signup').onclick=async()=>{msg('authMsg','Creant el compte...');const {data,error}=await supabase.auth.signUp({email:$('email').value,password:$('password').value});msg('authMsg',error?.message||(data.session?'Compte creat.':'Revisa el correu per confirmar el compte.'));if(data.session){user=data.user;showApp()}};
+function authError(error){
+  const code=error?.code||error?.message||'';
+  if(code.includes('invalid_credentials')||code.includes('Invalid login credentials'))return 'El correu o la contrasenya no són correctes. Si encara no tens compte, prem «Crea un compte».';
+  if(code.includes('anonymous_provider_disabled'))return 'Supabase està rebutjant una petició d’inici de sessió anònim. El registre per correu no hauria de necessitar aquesta opció; torna a carregar la pàgina i, si persisteix, revisarem la configuració del projecte.';
+  if(code.includes('email_not_confirmed'))return 'Has de confirmar el correu electrònic abans d’iniciar sessió. Revisa la safata d’entrada i el correu brossa.';
+  if(code.includes('user_already_exists'))return 'Aquest correu ja té un compte. Prem «Inicia sessió» o recupera la contrasenya.';
+  if(code.includes('weak_password'))return 'La contrasenya és massa curta o no compleix els requisits.';
+  if(code.includes('rate_limit'))return 'Has fet massa intents. Espera una estona i torna-ho a provar.';
+  return error?.message||'S’ha produït un error. Torna-ho a provar.';
+}
+function authInputs(){
+  const email=$('email').value.trim().toLowerCase();
+  const password=$('password').value;
+  if(!email||!$('email').checkValidity()){msg('authMsg','Introdueix una adreça de correu vàlida.');return null}
+  if(!password){msg('authMsg','Introdueix la contrasenya.');return null}
+  return {email,password};
+}
+async function runAuth(mode){
+  const credentials=authInputs();if(!credentials)return;
+  const login=$('login'),signup=$('signup');
+  login.disabled=true;signup.disabled=true;
+  msg('authMsg',mode==='signup'?'Creant el compte...':'Iniciant sessió...');
+  try{
+    if(mode==='signup'){
+      if(credentials.password.length<6){msg('authMsg','La contrasenya ha de tenir almenys 6 caràcters.');return}
+      const {data,error}=await supabase.auth.signUp({email:credentials.email,password:credentials.password});
+      if(error){msg('authMsg',authError(error));return}
+      if(data.user && data.user.identities && data.user.identities.length===0){
+        msg('authMsg','Aquest correu ja està registrat. Prem «Inicia sessió» o utilitza un altre correu.');
+        return;
+      }
+      if(data.session){user=data.user;showApp();msg('authMsg','Compte creat correctament.')}
+      else msg('authMsg','Sol·licitud de registre enviada. Revisa el correu (també la carpeta de correu brossa) per confirmar el compte abans d’iniciar sessió.');
+    }else{
+      const {data,error}=await supabase.auth.signInWithPassword(credentials);
+      if(error){msg('authMsg',authError(error));return}
+      user=data.user;showApp();
+    }
+  }catch(error){msg('authMsg',authError(error))}
+  finally{login.disabled=false;signup.disabled=false}
+}
+$('login').onclick=()=>runAuth('login');
+$('signup').onclick=()=>runAuth('signup');
+$('password').addEventListener('keydown',e=>{if(e.key==='Enter')runAuth('login')});
 $('logout').onclick=async()=>{await supabase.auth.signOut();user=null;$('appView').classList.add('hide');$('authView').classList.remove('hide')};
 supabase.auth.onAuthStateChange((_e,s)=>{if(s&&!user){user=s.user;showApp()}});
 $('sourceText').addEventListener('input',()=>msg('charCount',$('sourceText').value.length+' caràcters'));

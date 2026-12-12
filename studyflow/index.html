@@ -29,7 +29,7 @@
 <div class="row" style="justify-content:space-between;margin-top:12px"><span class="sub" id="charCount">0 caràcters</span><button id="saveDoc" class="btn">Desa els apunts →</button></div><div id="saveMsg" class="notice"></div>
 </section>
 <div class="sectionhead"><h2 style="font:700 17px Manrope">El teu material</h2><span class="sub" id="docCount">0 documents</span></div><input id="docSearch" class="field search" placeholder="Cerca entre els teus apunts..."><div id="docs" class="doclist"><div class="panel sub">Encara no has desat cap document.</div></div>
-<section id="workspace" class="panel hide" style="margin-top:18px"><div class="row" style="justify-content:space-between"><div><div class="eyebrow">Espai de treball</div><h2 id="activeTitle" style="margin-top:7px"></h2></div><button id="closeDoc" class="btn ghost">Tanca</button></div>
+<section id="workspace" class="panel hide" style="margin-top:18px"><div class="row" style="justify-content:space-between"><div><div class="eyebrow">Espai de treball</div><h2 id="activeTitle" style="margin-top:7px"></h2></div><div class="row"><button id="exportDoc" class="btn secondary">Exporta TXT</button><button id="closeDoc" class="btn ghost">Tanca</button></div></div>
 <div class="tabs"><button class="tab active" data-tab="summary">Resum</button><button class="tab" data-tab="quiz">Preguntes</button><button class="tab" data-tab="cards">Flashcards</button></div>
 <div id="summaryPane"><p class="sub">Selecció de les idees més representatives del document. No és un resum generat per IA.</p><button id="makeSummary" class="btn secondary">Genera resum</button><div id="summaryResult" class="result hide"></div></div>
 <div id="quizPane" class="hide"><p class="sub">Completa cada frase i revela la resposta orientativa, creada a partir del text original.</p><button id="makeQuiz" class="btn secondary">Crea preguntes</button><div id="quizResult"></div></div>
@@ -41,7 +41,7 @@
 <script type="module">
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 const supabase=createClient('https://dvppkfkvezmxortduxcq.supabase.co','sb_publishable_9_nEZxImU9fxPksniS0eSQ_C_wyVNbx');
-let user=null, documents=[], active=null, generatedCards=[];
+let user=null, documents=[], active=null, generatedCards=[], editingId=null;
 const $=id=>document.getElementById(id);
 const msg=(id,t)=>$(id).textContent=t;
 async function sessionStart(){const {data:{session}}=await supabase.auth.getSession();if(session){user=session.user;showApp()}else{$('authView').classList.remove('hide')}}
@@ -178,8 +178,9 @@ function renderDocs(){
   const small=document.createElement('small');small.textContent=new Date(d.created_at).toLocaleDateString('ca-ES')+' · '+((d.source_text||'').length.toLocaleString('ca-ES'))+' caràcters';info.append(title,small);
   const actions=document.createElement('div');actions.className='doc-actions';
   const open=document.createElement('button');open.className='btn secondary small';open.textContent='Obre';open.onclick=()=>openDoc(d);
+  const edit=document.createElement('button');edit.className='btn ghost small';edit.textContent='Edita';edit.onclick=()=>editDoc(d);
   const del=document.createElement('button');del.className='btn ghost small';del.textContent='Elimina';del.onclick=()=>deleteDoc(d);
-  actions.append(open,del);el.append(info,actions);$('docs').append(el);
+  actions.append(open,edit,del);el.append(info,actions);$('docs').append(el);
  });
 }
 async function deleteDoc(d){
@@ -187,11 +188,13 @@ async function deleteDoc(d){
  const {error}=await supabase.from('study_documents').delete().eq('id',d.id);
  if(error){alert('No s’ha pogut eliminar: '+error.message);return}
  documents=documents.filter(x=>x.id!==d.id);
- if(active?.id===d.id){active=null;$('workspace').classList.add('hide')}
+ if(active?.id===d.id){active=null;$('workspace').classList.add('hide')}if(editingId===d.id){editingId=null;$('docTitle').value='';$('sourceText').value='';$('saveDoc').textContent='Desa els apunts'}
  renderDocs();
 }
-$('saveDoc').onclick=async()=>{const title=$('docTitle').value.trim(),text=$('sourceText').value.trim();if(!title||text.length<30){msg('saveMsg','Afegeix un títol i almenys 30 caràcters.');return}msg('saveMsg','Desant...');const {data,error}=await supabase.from('study_documents').insert({user_id:user.id,title,source_text:text}).select().single();if(error){msg('saveMsg',error.message);return}documents.unshift(data);renderDocs();$('docTitle').value='';$('sourceText').value='';msg('charCount','0 caràcters');msg('saveMsg','Apunts desats correctament.');openDoc(data)};
+$('saveDoc').onclick=async()=>{const title=$('docTitle').value.trim(),text=$('sourceText').value.trim();if(!title||text.length<30){msg('saveMsg','Afegeix un títol i almenys 30 caràcters.');return}msg('saveMsg','Desant...');let data,error;if(editingId){({data,error}=await supabase.from('study_documents').update({title,source_text:text}).eq('id',editingId).select().single());}else{({data,error}=await supabase.from('study_documents').insert({user_id:user.id,title,source_text:text}).select().single())}if(error){msg('saveMsg',error.message);return}if(editingId){documents=documents.map(d=>d.id===editingId?data:d);if(active?.id===editingId)active=data;editingId=null;$('saveDoc').textContent='Desa els apunts';}else documents.unshift(data);renderDocs();$('docTitle').value='';$('sourceText').value='';msg('charCount','0 caràcters');msg('saveMsg','Apunts desats correctament.');openDoc(data)};
 function openDoc(d){active=d;$('workspace').classList.remove('hide');$('activeTitle').textContent=d.title;$('summaryResult').classList.add('hide');$('summaryResult').textContent='';$('quizResult').innerHTML='';$('cardsResult').innerHTML='';selectTab('summary');$('workspace').scrollIntoView({behavior:'smooth',block:'start'})}
+function editDoc(d){editingId=d.id;$('docTitle').value=d.title;$('sourceText').value=d.source_text||'';$('saveDoc').textContent='Actualitza els apunts';msg('saveMsg','Editant «'+d.title+'». Desa per aplicar els canvis.');$('docTitle').focus();window.scrollTo({top:0,behavior:'smooth'})}
+$('exportDoc').onclick=()=>{if(!active)return;const blob=new Blob([active.title+'\\n\\n'+(active.source_text||'')],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=(active.title||'apunts').replace(/[\\\\/:*?"<>|]+/g,'-')+'.txt';document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url)};
 $('closeDoc').onclick=()=>{$('workspace').classList.add('hide');active=null};
 function selectTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['summary','quiz','cards'].forEach(x=>$(x+'Pane').classList.toggle('hide',x!==tab))}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>selectTab(b.dataset.tab));
